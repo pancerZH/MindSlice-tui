@@ -34,27 +34,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #panel { width: 420px; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 18px 20px; }
 #empty { margin-top: 40%; text-align: center; }
 
-/* graph */
-.edge { fill: none; stroke-width: 1.1; }
-.edge.wikilink { stroke: #8a93a6; stroke-opacity: .28; }
-.edge.extends { stroke: var(--blue); stroke-opacity: .7; stroke-dasharray: 5 3; }
-.edge.supersedes { stroke: var(--red); stroke-opacity: .8; stroke-width: 1.5; }
-.edge.shadows { stroke: var(--violet); stroke-opacity: .7; stroke-dasharray: 1.5 3; }
-.node circle { stroke: var(--bg); stroke-width: 1.5; cursor: pointer; }
-.node.superseded circle { fill-opacity: .15 !important; stroke: currentColor; stroke-dasharray: 2 2; }
-.node.always circle { stroke: var(--accent); stroke-width: 2.5; }
-.node.problem circle { stroke: var(--red); stroke-width: 2.5; }
-.node.pending circle { stroke: #ffd866; stroke-width: 2.5; stroke-dasharray: 3 2; }
-.node.selected circle { stroke: #fff; stroke-width: 3; stroke-dasharray: none; }
-.node.match circle { stroke: var(--accent); stroke-width: 3; }
-.node text { fill: var(--text); font-size: var(--label, 11px); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: var(--halo, 3px); opacity: 0; transition: opacity .2s; }
-/* Labels: none when zoomed out, hubs from HUB_LABEL_ZOOM, all from ALL_LABEL_ZOOM (app.js);
-   always for the hovered card and the selected card's neighbourhood. */
-.labels-hubs .node.hub text, .labels-all .node text, .focused .node.near text, .node:hover text { opacity: 1; }
-.focused .node:not(.near) { opacity: .1; }
-.focused .edge:not(.near) { opacity: .04; }
-.focused .edge.near { stroke-opacity: .9; }
-.node, .edge { transition: opacity .15s; }
+/* graph: painted on the canvas by app.js */
 .hidden { display: none; }
 
 #tooltip { position: absolute; pointer-events: none; max-width: 340px; padding: 6px 9px; border-radius: 6px; background: #000c; border: 1px solid var(--line); font-size: 12.5px; }

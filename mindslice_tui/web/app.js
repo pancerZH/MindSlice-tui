@@ -44,30 +44,65 @@ const state = {
   selected: null, near: null, positions: new Map(), query: "",
 };
 const $ = (id) => document.getElementById(id);
-const svg = d3.select("#graph");
-const root = svg.append("g");
-const edgeLayer = root.append("g");
-const nodeLayer = root.append("g");
-let sim = null, nodeSel = null, edgeSel = null, visibleEdges = [], zoomK = 1;
+const canvas = $("graph");
+const ctx = canvas.getContext("2d");
+const view = d3.select(canvas);
+const FONT = getComputedStyle(document.body).fontFamily;
+const COLOR = { bg: "#0f1218", text: "#d8dee9", accent: "#e6b450", red: "#f07178", yellow: "#ffd866", selected: "#ffffff" };
+const EDGE_STYLE = {
+  wikilink: { alpha: 0.28, arrow: 0.55, width: 1.1, dash: [] },
+  extends: { alpha: 0.7, arrow: 0.9, width: 1.1, dash: [5, 3] },
+  supersedes: { alpha: 0.8, arrow: 0.9, width: 1.5, dash: [] },
+  shadows: { alpha: 0.7, arrow: 0.9, width: 1.1, dash: [1.5, 3] },
+};
+let sim = null, visibleEdges = [], nodeById = new Map(), matches = new Set(), hovered = null;
+let transform = d3.zoomIdentity, width = 0, height = 0, dpr = 1, frame = 0;
 
-// ---------- arrows ----------
-const defs = svg.append("defs");
-for (const kind of KINDS) {
-  defs.append("marker").attr("id", `arrow-${kind}`).attr("viewBox", "0 -4 8 8").attr("refX", 8)
-    .attr("markerWidth", 7).attr("markerHeight", 7).attr("markerUnits", "userSpaceOnUse").attr("orient", "auto")
-    .append("path").attr("d", "M0,-4L8,0L0,4").attr("fill", KIND_COLOR[kind])
-    .attr("fill-opacity", kind === "wikilink" ? 0.55 : 0.9);
+// The graph is painted on one canvas, at most once per animation frame, whatever asked for it.
+function redraw() {
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
 }
 
-const zoom = d3.zoom().scaleExtent([0.08, 6]).on("zoom", (event) => {
-  root.attr("transform", event.transform);
-  zoomK = event.transform.k;
-  root.classed("labels-hubs", zoomK >= HUB_LABEL_ZOOM).classed("labels-all", zoomK >= ALL_LABEL_ZOOM);
-  // Labels keep their size on screen, except when zoomed far out.
-  svg.style("--label", `${11 / Math.max(zoomK, 0.5)}px`).style("--halo", `${3 / Math.max(zoomK, 0.5)}px`);
-});
-svg.call(zoom).on("dblclick.zoom", null);
-svg.on("click", (event) => { if (event.target === svg.node()) select(null); });
+function resize() {
+  const box = canvas.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1;
+  [width, height] = [box.width, box.height];
+  [canvas.width, canvas.height] = [Math.round(width * dpr), Math.round(height * dpr)];
+  redraw();
+}
+new ResizeObserver(resize).observe(canvas);
+
+// The card under a point of the canvas (CSS pixels), if any.
+function nodeAt(px, py) {
+  if (!sim) return null;
+  const x = transform.invertX(px), y = transform.invertY(py), slack = 3 / transform.k;
+  let best = null, bestGap = slack;
+  for (const n of sim.nodes()) {
+    const gap = Math.hypot(n.x - x, n.y - y) - n.r;
+    if (!n.hidden && gap < bestGap) [best, bestGap] = [n, gap];
+  }
+  return best;
+}
+
+const zoom = d3.zoom().scaleExtent([0.08, 6]).on("zoom", (event) => { transform = event.transform; redraw(); });
+// Registered before zoom: a press on a card drags the card, anywhere else pans.
+const drag = d3.drag().container(canvas).clickDistance(4)
+  .subject((event) => { const n = nodeAt(event.x, event.y); return n && { n, x: event.x, y: event.y }; })
+  .on("start", ({ active, subject: { n } }) => { if (!active) sim.alphaTarget(0.1).restart(); [n.fx, n.fy] = [n.x, n.y]; })
+  .on("drag", ({ x, y, subject: { n } }) => { [n.fx, n.fy] = [transform.invertX(x), transform.invertY(y)]; })
+  .on("end", ({ active, subject: { n } }) => { if (!active) sim.alphaTarget(0); [n.fx, n.fy] = [null, null]; });
+view.call(drag).call(zoom).on("dblclick.zoom", null);
+view.on("click", (event) => { const n = nodeAt(...d3.pointer(event)); select(n ? n.address : null); });
+view.on("mousemove", (event) => {
+  const n = nodeAt(...d3.pointer(event));
+  if (n !== hovered) {
+    hovered = n;
+    canvas.style.cursor = n ? "pointer" : "";
+    redraw();
+  }
+  if (n) tooltip(event, n);
+  else $("tooltip").hidden = true;
+}).on("mouseleave", () => { hovered = null; $("tooltip").hidden = true; redraw(); });
 
 // ---------- data ----------
 async function load() {
@@ -113,68 +148,155 @@ function build() {
     const a = (2 * Math.PI * i) / active.length;
     return [m.alias, active.length === 1 ? [0, 0] : [Math.cos(a) * ring, Math.sin(a) * ring]];
   }));
-  const fresh = !shown.some((n) => state.positions.has(n.address));
+  if (sim) {
+    sim.stop();
+    remember();
+  }
+  if (!state.positions.size) state.positions = recall();
+  // Mostly known cards keep their places and the newcomers settle in; otherwise lay everything out anew.
+  const fresh = shown.filter((n) => state.positions.has(n.address)).length < shown.length / 2;
+  const hubs = new Set([...shown].sort((a, b) => state.degree.get(b.address) - state.degree.get(a.address))
+    .slice(0, 24).map((n) => n.address));
   const simNodes = shown.map((n) => {
     const p = state.positions.get(n.address);
     const [ax, ay] = anchor.get(n.mount);
-    return { ...n, x: p ? p.x : ax + (Math.random() - 0.5) * 80, y: p ? p.y : ay + (Math.random() - 0.5) * 80 };
+    return { ...n, r: radius(n), hub: hubs.has(n.address), label: short(n.title || n.path, 30),
+             x: p ? p.x : ax + (Math.random() - 0.5) * 80, y: p ? p.y : ay + (Math.random() - 0.5) * 80 };
   });
+  nodeById = new Map(simNodes.map((n) => [n.address, n]));
 
-  if (sim) sim.stop();
   sim = d3.forceSimulation(simNodes)
-    .force("link", d3.forceLink(visibleEdges).id((d) => d.address).distance((e) => 40 + radius(e.source) + radius(e.target)).strength(0.25))
+    .force("link", d3.forceLink(visibleEdges).id((d) => d.address).distance((e) => 40 + e.source.r + e.target.r).strength(0.25))
     .force("charge", d3.forceManyBody().strength(-90).distanceMax(500))
-    .force("collide", d3.forceCollide().radius((d) => radius(d) + 3))
+    .force("collide", d3.forceCollide().radius((d) => d.r + 3))
     .force("x", d3.forceX((d) => anchor.get(d.mount)[0]).strength(0.07))
     .force("y", d3.forceY((d) => anchor.get(d.mount)[1]).strength(0.07))
     .stop();
   sim.alpha(fresh ? 1 : 0.25);
   for (let i = 0; i < (fresh ? 300 : 80); i++) sim.tick();
-
-  edgeSel = edgeLayer.selectAll("path").data(visibleEdges, (e) => `${e.source.address}|${e.target.address}|${e.kind}`)
-    .join("path").attr("class", (e) => `edge ${e.kind}`).attr("marker-end", (e) => `url(#arrow-${e.kind})`);
-
-  const top = new Set([...shown].sort((a, b) => state.degree.get(b.address) - state.degree.get(a.address))
-    .slice(0, 24).map((n) => n.address));
-  nodeSel = nodeLayer.selectAll("g.node").data(simNodes, (n) => n.address).join((enter) => {
-    const g = enter.append("g");
-    g.append("circle");
-    g.append("text").attr("dy", "0.35em");
-    return g;
-  });
-  nodeSel.attr("class", (n) => [
-    "node", n.superseded && "superseded", n.always && "always", n.problems.length && "problem",
-    n.pending && "pending", top.has(n.address) && "hub"].filter(Boolean).join(" "))
-    .style("color", (n) => state.color.get(n.mount));
-  nodeSel.select("circle").attr("r", radius).attr("fill", (n) => state.color.get(n.mount));
-  nodeSel.select("text").attr("x", (n) => radius(n) + 3).text((n) => short(n.title || n.path, 30));
-  nodeSel.on("click", (event, n) => { event.stopPropagation(); select(n.address); })
-    .on("mouseenter", (event, n) => tooltip(event, n)).on("mousemove", (event, n) => tooltip(event, n))
-    .on("mouseleave", () => { $("tooltip").hidden = true; })
-    .call(d3.drag().clickDistance(4)
-      .on("start", (event, n) => { if (!event.active) sim.alphaTarget(0.15).restart(); n.fx = n.x; n.fy = n.y; })
-      .on("drag", (event, n) => { n.fx = event.x; n.fy = event.y; })
-      .on("end", (event, n) => { if (!event.active) sim.alphaTarget(0); n.fx = null; n.fy = null; }));
-
-  sim.on("tick", draw);
-  draw();
+  sim.on("tick", redraw).on("end", save);
+  save();
   focus();
   highlight();
   if (fresh) fit(false);
 }
 
-function draw() {
+// The layout is kept in the browser per workspace, so the page opens fast and the map stays familiar.
+const layoutKey = () => `mindslice-graph-layout:${state.data.root}`;
+
+function remember() {
   for (const n of sim.nodes()) state.positions.set(n.address, { x: n.x, y: n.y });
-  nodeSel.attr("transform", (n) => `translate(${n.x},${n.y})`);
-  edgeSel.attr("d", (e) => {
-    const s = e.source, d = e.target;
-    const dx = d.x - s.x, dy = d.y - s.y, len = Math.hypot(dx, dy) || 1;
-    // A slight bend; A→B and B→A bend to opposite sides instead of overlapping.
-    const cx = (s.x + d.x) / 2 - dy * 0.12, cy = (s.y + d.y) / 2 + dx * 0.12;
-    const [sx, sy] = toward(s, cx, cy, radius(s));
-    const [tx, ty] = toward(d, cx, cy, radius(d) + 1.5);
-    return len < 1 ? "" : `M${sx},${sy}Q${cx},${cy} ${tx},${ty}`;
-  });
+}
+
+function recall() {
+  try {
+    return new Map(Object.entries(JSON.parse(localStorage.getItem(layoutKey()) || "{}")).map(([a, [x, y]]) => [a, { x, y }]));
+  } catch {
+    return new Map();
+  }
+}
+
+function save() {
+  remember();
+  const layout = Object.fromEntries([...state.positions].filter(([a]) => state.byAddr.has(a))  // gone cards are dropped
+    .map(([a, p]) => [a, [Math.round(p.x), Math.round(p.y)]]));
+  try { localStorage.setItem(layoutKey(), JSON.stringify(layout)); } catch { /* full or disabled: lay out again next time */ }
+}
+
+// ---------- painting ----------
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  if (!sim) return;
+  const { k } = transform;
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * transform.x, dpr * transform.y);
+  // What is on screen, in graph coordinates, with a margin for circles and labels; the rest is skipped.
+  const margin = RADIUS_SPAN + MIN_RADIUS + 200 / k;
+  const [x0, y0] = transform.invert([0, 0]), [x1, y1] = transform.invert([width, height]);
+  const inView = (x, y) => x > x0 - margin && x < x1 + margin && y > y0 - margin && y < y1 + margin;
+  const focused = !!state.near;
+
+  // Edges: one stroke per kind and emphasis (faded / normal / near), arrowheads filled in one go.
+  for (const kind of KINDS) {
+    const style = EDGE_STYLE[kind];
+    for (const near of focused ? [false, true] : [null]) {
+      const lines = new Path2D(), heads = new Path2D();
+      let any = false;
+      for (const e of visibleEdges) {
+        if (e.kind !== kind || e.hidden || (near !== null && e.near !== near)) continue;
+        const s = e.source, d = e.target;
+        if (!inView(s.x, s.y) && !inView(d.x, d.y)) continue;
+        const dx = d.x - s.x, dy = d.y - s.y;
+        if (Math.abs(dx) + Math.abs(dy) < 1) continue;
+        // A slight bend; A→B and B→A bend to opposite sides instead of overlapping.
+        const cx = (s.x + d.x) / 2 - dy * 0.12, cy = (s.y + d.y) / 2 + dx * 0.12;
+        const [sx, sy] = toward(s, cx, cy, s.r);
+        const [tx, ty] = toward(d, cx, cy, d.r + 1.5);
+        lines.moveTo(sx, sy);
+        lines.quadraticCurveTo(cx, cy, tx, ty);
+        const ux = tx - cx, uy = ty - cy, len = Math.hypot(ux, uy) || 1;
+        const [ax, ay] = [(ux / len) * 7, (uy / len) * 7];
+        heads.moveTo(tx, ty);
+        heads.lineTo(tx - ax - ay * 0.5, ty - ay + ax * 0.5);
+        heads.lineTo(tx - ax + ay * 0.5, ty - ay - ax * 0.5);  // fill() closes it: closePath() costs ~70x here
+        any = true;
+      }
+      if (!any) continue;
+      ctx.strokeStyle = ctx.fillStyle = KIND_COLOR[kind];
+      ctx.lineWidth = style.width;
+      ctx.setLineDash(style.dash);
+      ctx.globalAlpha = near === false ? 0.04 : near ? 0.9 : style.alpha;
+      ctx.stroke(lines);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = near === false ? 0.04 : style.arrow;
+      ctx.fill(heads);
+    }
+  }
+
+  // Circles: faded ones first, then the neighbourhood, the selected card on top.
+  const nodes = sim.nodes().filter((n) => !n.hidden && inView(n.x, n.y));
+  if (focused) nodes.sort((a, b) => a.near - b.near || (a.address === state.selected) - (b.address === state.selected));
+  for (const n of nodes) circle(n, focused && !n.near ? 0.1 : 1);
+
+  // Labels: none when zoomed out, hubs from HUB_LABEL_ZOOM, all from ALL_LABEL_ZOOM; always the hovered
+  // card and the selected card's neighbourhood. They keep their size on screen unless zoomed far out.
+  const scale = Math.max(k, 0.5);
+  ctx.globalAlpha = 1;
+  ctx.font = `${11 / scale}px ${FONT}`;
+  ctx.lineWidth = 3 / scale;
+  ctx.lineJoin = "round";
+  ctx.textBaseline = "middle";
+  ctx.strokeStyle = COLOR.bg;
+  ctx.fillStyle = COLOR.text;
+  for (const n of nodes) {
+    const shown = n === hovered || (focused ? n.near : k >= ALL_LABEL_ZOOM || (k >= HUB_LABEL_ZOOM && n.hub));
+    if (!shown) continue;
+    ctx.strokeText(n.label, n.x + n.r + 3, n.y);
+    ctx.fillText(n.label, n.x + n.r + 3, n.y);
+  }
+}
+
+function circle(n, alpha) {
+  const color = state.color.get(n.mount);
+  ctx.beginPath();
+  ctx.arc(n.x, n.y, n.r, 0, 2 * Math.PI);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = alpha * (n.superseded ? 0.15 : 1);
+  ctx.fill();
+  // The ring tells the most important mark: selected, search hit, staged, problems, always loaded, superseded.
+  let [ring, lineWidth, dash] = [COLOR.bg, 1.5, []];
+  if (n.superseded) [ring, dash] = [color, [2, 2]];
+  if (n.always) [ring, lineWidth, dash] = [COLOR.accent, 2.5, []];
+  if (n.problems.length) [ring, lineWidth, dash] = [COLOR.red, 2.5, []];
+  if (n.pending) [ring, lineWidth, dash] = [COLOR.yellow, 2.5, [3, 2]];
+  if (matches.has(n.address)) [ring, lineWidth, dash] = [COLOR.accent, 3, []];
+  if (n.address === state.selected) [ring, lineWidth, dash] = [COLOR.selected, 3, []];
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = ring;
+  ctx.lineWidth = lineWidth;
+  ctx.setLineDash(dash);
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 function toward(p, x, y, r) {
@@ -198,10 +320,10 @@ function select(address, { center = true } = {}) {
 }
 
 function focus() {
-  if (!nodeSel) return;
+  if (!sim) return;
   const depth = Number($("depth").value);
   state.near = null;
-  if (state.selected && state.positions.has(state.selected)) {
+  if (state.selected && nodeById.has(state.selected)) {
     const adj = new Map();
     for (const e of visibleEdges) {
       for (const [a, b] of [[e.source.address, e.target.address], [e.target.address, e.source.address]]) {
@@ -216,26 +338,28 @@ function focus() {
       for (const b of frontier) state.near.add(b);
     }
   }
-  const near = state.near, isolate = $("isolate").checked && near;
-  root.classed("focused", !!near);
-  nodeSel.classed("near", (n) => !!near && near.has(n.address))
-    .classed("selected", (n) => n.address === state.selected)
-    .classed("hidden", (n) => isolate && !near.has(n.address));
-  edgeSel.classed("near", (e) => !!near && near.has(e.source.address) && near.has(e.target.address)
-      && (e.source.address === state.selected || e.target.address === state.selected || depth > 1))
-    .classed("hidden", (e) => isolate && !(near.has(e.source.address) && near.has(e.target.address)));
+  const near = state.near, isolate = $("isolate").checked && !!near;
+  for (const n of sim.nodes()) {
+    n.near = !!near && near.has(n.address);
+    n.hidden = isolate && !n.near;
+  }
+  for (const e of visibleEdges) {
+    const inside = e.source.near && e.target.near;
+    e.near = inside && (depth > 1 || e.source.address === state.selected || e.target.address === state.selected);
+    e.hidden = isolate && !inside;
+  }
+  redraw();
 }
 
 // Frame the selected card's neighbourhood (``near``), or every card shown.
 function fit(animated = true, near = state.near) {
   const shown = sim.nodes().filter((n) => !near || near.has(n.address));
-  if (!shown.length) return;
+  if (!shown.length || !width) return;
   const xs = shown.map((n) => n.x), ys = shown.map((n) => n.y);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const { width, height } = svg.node().getBoundingClientRect();
   const k = Math.min(2.2, 0.9 / Math.max((x1 - x0 + 40) / width, (y1 - y0 + 40) / height));
-  const transform = d3.zoomIdentity.translate(width / 2, height / 2).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
-  (animated ? svg.transition().duration(500) : svg).call(zoom.transform, transform);
+  const target = d3.zoomIdentity.translate(width / 2, height / 2).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+  (animated ? view.transition().duration(500) : view).call(zoom.transform, target);
 }
 
 // ---------- card panel ----------
@@ -413,9 +537,8 @@ function renderHits() {
 }
 
 function highlight() {
-  if (!nodeSel) return;
-  const set = new Set(state.query ? hits.map((n) => n.address) : []);
-  nodeSel.classed("match", (n) => set.has(n.address));
+  matches = new Set(state.query ? hits.map((n) => n.address) : []);
+  redraw();
 }
 
 $("search").addEventListener("input", (event) => search(event.target.value));
