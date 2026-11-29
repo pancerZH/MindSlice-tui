@@ -47,8 +47,10 @@ main { flex: 1; display: flex; min-height: 0; }
 .node.pending circle { stroke: #ffd866; stroke-width: 2.5; stroke-dasharray: 3 2; }
 .node.selected circle { stroke: #fff; stroke-width: 3; stroke-dasharray: none; }
 .node.match circle { stroke: var(--accent); stroke-width: 3; }
-.node text { fill: var(--text); font-size: var(--label, 11px); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: var(--halo, 3px); opacity: 0; }
-.node.labeled text, .zoomed .node text, .focused .node.near text, .node:hover text { opacity: 1; }
+.node text { fill: var(--text); font-size: var(--label, 11px); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: var(--halo, 3px); opacity: 0; transition: opacity .2s; }
+/* Labels: none when zoomed out, hubs from HUB_LABEL_ZOOM, all from ALL_LABEL_ZOOM (app.js);
+   always for the hovered card and the selected card's neighbourhood. */
+.labels-hubs .node.hub text, .labels-all .node text, .focused .node.near text, .node:hover text { opacity: 1; }
 .focused .node:not(.near) { opacity: .1; }
 .focused .edge:not(.near) { opacity: .04; }
 .focused .edge.near { stroke-opacity: .9; }

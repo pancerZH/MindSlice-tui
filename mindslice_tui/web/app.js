@@ -27,6 +27,8 @@ const STRINGS = {
 };
 const KINDS = ["wikilink", "extends", "supersedes", "shadows"];
 const KIND_COLOR = { wikilink: "#8a93a6", extends: "#59a6ff", supersedes: "#f07178", shadows: "#c792ea" };
+// Zoom at which labels appear: first the best-connected cards ("hubs"), then all of them.
+const HUB_LABEL_ZOOM = 1, ALL_LABEL_ZOOM = 2;
 const PALETTE = ["#e6b450", "#4c9aff", "#6cc644", "#ff7f50", "#b48ead", "#2ec4d6", "#ff6ac1",
                  "#e5484d", "#c3e88d", "#7c6cff", "#c9a27e", "#8fe3c8", "#cfd6e3", "#a0522d"];
 
@@ -57,7 +59,7 @@ for (const kind of KINDS) {
 const zoom = d3.zoom().scaleExtent([0.08, 6]).on("zoom", (event) => {
   root.attr("transform", event.transform);
   zoomK = event.transform.k;
-  root.classed("zoomed", zoomK >= 1.5);
+  root.classed("labels-hubs", zoomK >= HUB_LABEL_ZOOM).classed("labels-all", zoomK >= ALL_LABEL_ZOOM);
   // Labels keep their size on screen, except when zoomed far out.
   svg.style("--label", `${11 / Math.max(zoomK, 0.5)}px`).style("--halo", `${3 / Math.max(zoomK, 0.5)}px`);
 });
@@ -137,7 +139,7 @@ function build() {
   });
   nodeSel.attr("class", (n) => [
     "node", n.superseded && "superseded", n.always && "always", n.problems.length && "problem",
-    n.pending && "pending", top.has(n.address) && "labeled"].filter(Boolean).join(" "))
+    n.pending && "pending", top.has(n.address) && "hub"].filter(Boolean).join(" "))
     .style("color", (n) => state.color.get(n.mount));
   nodeSel.select("circle").attr("r", radius).attr("fill", (n) => state.color.get(n.mount));
   nodeSel.select("text").attr("x", (n) => radius(n) + 3).text((n) => short(n.title || n.path, 30));
