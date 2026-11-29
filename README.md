@@ -74,7 +74,7 @@ Every card is a circle, coloured by its slice and sized by how many relations it
 
 Click a circle to open the card on the right (body, tags, and its relations, which are clickable) and to light up its neighbourhood (`depth` 1–3 hops; `only neighbours` hides the rest). `/` searches titles, addresses, aliases, tags and summaries; `esc` clears the selection. The legend switches slices and relation kinds on and off; `reload` takes a fresh snapshot. `--port` picks another port (0: any free one), `--no-browser` only prints the address.
 
-The page is served on 127.0.0.1 only and is read-only like browsing in the terminal: review and bake stay in the TUI.
+The page is served on 127.0.0.1 only, unless `--host 0.0.0.0` opens it to the local network (the address to use from other devices is printed; the firewall must let the port through). There is no password: anyone who can reach the port can read every card, so do this on a network you trust. The page is read-only like browsing in the terminal: review and bake stay in the TUI.
 
 ## Reading and writing
 

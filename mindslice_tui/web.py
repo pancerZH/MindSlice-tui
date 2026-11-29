@@ -8,6 +8,7 @@ browsing in the TUI it writes no memory; review and bake stay in the terminal.
 from __future__ import annotations
 
 import json
+import socket
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -104,17 +105,31 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def server(store: Store, port: int = 0) -> HTTPServer:
-    """A server on 127.0.0.1 (``port`` 0 picks a free one). Single-threaded, so the engine's SQLite
+def server(store: Store, port: int = 0, host: str = "127.0.0.1") -> HTTPServer:
+    """A server on ``host`` (``port`` 0 picks a free one). Single-threaded, so the engine's SQLite
     connection is only used from the thread that serves."""
     handler = type("BoundHandler", (Handler,), {"store": store, "snapshot": None})
-    return HTTPServer(("127.0.0.1", port), handler)
+    return HTTPServer((host, port), handler)
 
 
-def serve(store: Store, port: int, lang: str, open_browser: bool = True) -> None:
-    httpd = server(store, port)
+def lan_address() -> str:
+    """This machine's address on the local network (no packet is sent), or its host name."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("10.255.255.255", 1))
+            return probe.getsockname()[0]
+        except OSError:
+            return socket.gethostname()
+
+
+def serve(store: Store, port: int, lang: str, open_browser: bool = True, host: str = "127.0.0.1") -> None:
+    httpd = server(store, port, host)
     url = f"http://127.0.0.1:{httpd.server_port}/?lang={lang}"
     print(f"MindSlice graph: {url}  (ctrl+c stops)", flush=True)
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        shown = lan_address() if host in ("0.0.0.0", "") else host
+        print(f"On the network: http://{shown}:{httpd.server_port}/?lang={lang}\n"
+              "Warning: anyone who can reach this address can read every card; there is no password.", flush=True)
     if open_browser:
         webbrowser.open(url)
     try:

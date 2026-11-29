@@ -21,7 +21,9 @@ def main() -> None:
                         help="language of the interface at start (the L key switches it)")
     parser.add_argument("--web", action="store_true",
                         help="serve a read-only graph of the cards in the browser instead of the terminal UI")
-    parser.add_argument("--port", type=int, default=8765, help="port of --web on 127.0.0.1 (default: 8765, 0 picks one)")
+    parser.add_argument("--port", type=int, default=8765, help="port of --web (default: 8765, 0 picks one)")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="address --web listens on (default: 127.0.0.1; 0.0.0.0 opens it to the local network)")
     parser.add_argument("--no-browser", action="store_true", help="with --web, do not open a browser")
     args = parser.parse_args()
     i18n.use(args.lang)
@@ -36,7 +38,7 @@ def main() -> None:
     try:
         if args.web:
             from .web import serve
-            serve(store, args.port, args.lang, open_browser=not args.no_browser)
+            serve(store, args.port, args.lang, open_browser=not args.no_browser, host=args.host)
         else:
             app.run()
     finally:
