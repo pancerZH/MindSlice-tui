@@ -29,6 +29,9 @@ const KINDS = ["wikilink", "extends", "supersedes", "shadows"];
 const KIND_COLOR = { wikilink: "#8a93a6", extends: "#59a6ff", supersedes: "#f07178", shadows: "#c792ea" };
 // Zoom at which labels appear: first the best-connected cards ("hubs"), then all of them.
 const HUB_LABEL_ZOOM = 1, ALL_LABEL_ZOOM = 2;
+// Circle radius grows with the share of the busiest card's relations: MIN_RADIUS for none, MIN + SPAN for
+// the busiest. An exponent below 1 keeps the middle readable; lower it for less contrast, raise it for more.
+const MIN_RADIUS = 2.5, RADIUS_SPAN = 26, RADIUS_EXPONENT = 0.7;
 const PALETTE = ["#e6b450", "#4c9aff", "#6cc644", "#ff7f50", "#b48ead", "#2ec4d6", "#ff6ac1",
                  "#e5484d", "#c3e88d", "#7c6cff", "#c9a27e", "#8fe3c8", "#cfd6e3", "#a0522d"];
 
@@ -36,7 +39,7 @@ let lang = new URLSearchParams(location.search).get("lang") === "zh" ? "zh" : "e
 const t = (key, args = {}) => (STRINGS[lang][key] ?? key).replace(/\{(\w+)\}/g, (_, k) => args[k]);
 
 const state = {
-  data: null, byAddr: new Map(), degree: new Map(), color: new Map(),
+  data: null, byAddr: new Map(), degree: new Map(), maxDegree: 1, color: new Map(),
   hiddenMounts: new Set(), hiddenKinds: new Set(),
   selected: null, near: null, positions: new Map(), query: "",
 };
@@ -83,6 +86,7 @@ async function load() {
   state.byAddr = new Map(nodes.map((n) => [n.address, n]));
   state.degree = new Map(nodes.map((n) => [n.address, 0]));
   for (const e of edges) for (const end of [e.source, e.target]) state.degree.set(end, state.degree.get(end) + 1);
+  state.maxDegree = Math.max(1, ...state.degree.values());
   state.color = new Map(mounts.map((m, i) => [m.alias, PALETTE[i % PALETTE.length]]));
   if (state.selected && !state.byAddr.has(state.selected)) state.selected = null;
   legend();
@@ -91,7 +95,8 @@ async function load() {
   select(state.byAddr.has(wanted) ? wanted : state.selected, { center: false });
 }
 
-const radius = (n) => 3.5 + Math.sqrt(state.degree.get(n.address) || 0) * 1.6;
+const radius = (n) =>
+  MIN_RADIUS + RADIUS_SPAN * ((state.degree.get(n.address) || 0) / state.maxDegree) ** RADIUS_EXPONENT;
 
 function build() {
   const { nodes, edges, mounts } = state.data;
@@ -117,7 +122,7 @@ function build() {
 
   if (sim) sim.stop();
   sim = d3.forceSimulation(simNodes)
-    .force("link", d3.forceLink(visibleEdges).id((d) => d.address).distance(55).strength(0.25))
+    .force("link", d3.forceLink(visibleEdges).id((d) => d.address).distance((e) => 40 + radius(e.source) + radius(e.target)).strength(0.25))
     .force("charge", d3.forceManyBody().strength(-90).distanceMax(500))
     .force("collide", d3.forceCollide().radius((d) => radius(d) + 3))
     .force("x", d3.forceX((d) => anchor.get(d.mount)[0]).strength(0.07))
