@@ -21,7 +21,7 @@ from mindslice import MindSliceError
 from .store import Snapshot, Store
 
 STATIC = Path(__file__).with_name("web")
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 
 
 def graph(snapshot: Snapshot) -> dict[str, Any]:

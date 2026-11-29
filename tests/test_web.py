@@ -51,6 +51,7 @@ class WebTest(unittest.TestCase):
 
         self.assertIn(b"MindSlice", get("/"))
         self.assertIn(b"d3js.org", get("/static/d3.min.js"))
+        self.assertIn(b"<svg", get("/static/icon.svg"))
         self.assertEqual(len(json.loads(get("/api/graph"))["nodes"]), 10)
         card = json.loads(get("/api/card?address=%40overlay%2Fnotes%2Falpha"))
         self.assertIn("[notes/beta](<@overlay/notes/beta>)", card["markdown"])
