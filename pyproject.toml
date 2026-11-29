@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mindslice-tui"
 version = "0.2.3"
-description = "Terminal UI for browsing MindSlice cards, slices and their relations, reviewing staged changes and baking slices."
+description = "Terminal UI for browsing MindSlice cards, slices and their relations, reviewing staged changes and baking slices, with a graph view in the browser."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -33,4 +33,4 @@ mindslice-tui = "mindslice_tui.__main__:main"
 packages = ["mindslice_tui"]
 
 [tool.setuptools.package-data]
-mindslice_tui = ["*.tcss"]
+mindslice_tui = ["*.tcss", "web/*"]

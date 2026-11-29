@@ -64,6 +64,18 @@ If a reload with `r` fails (for example while `mounts.toml` is half written), th
 
 The interface starts in English; `--lang zh` starts it in Chinese. Only the interface's own text is translated: card content and the engine's messages are shown as they are.
 
+## Graph in the browser
+
+```sh
+mindslice-tui -w ~/mindslice --web          # http://127.0.0.1:8765, opened in your browser
+```
+
+Every card is a circle, coloured by its slice and sized by how many relations it has; every relation is an arrow: links (grey), `extends` (blue, dashed), `supersedes` (red) and a card shadowing a same-path card in a lower mount (violet, dotted). A gold ring marks an always-loaded card, a red ring parse problems, a yellow dashed ring a staged change; a superseded card is hollow. Each slice gathers into its own island, so the links between slices stand out.
+
+Click a circle to open the card on the right (body, tags, and its relations, which are clickable) and to light up its neighbourhood (`depth` 1–3 hops; `only neighbours` hides the rest). `/` searches titles, addresses, aliases, tags and summaries; `esc` clears the selection. The legend switches slices and relation kinds on and off; `reload` takes a fresh snapshot. `--port` picks another port (0: any free one), `--no-browser` only prints the address.
+
+The page is served on 127.0.0.1 only and is read-only like browsing in the terminal: review and bake stay in the TUI.
+
 ## Reading and writing
 
 Browsing writes nothing, and the UI never calls `Workspace.read()`, which would count a read.

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MindSlice graph</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong class="brand">MindSlice</strong>
+  <span id="stats" class="muted"></span>
+  <div class="search">
+    <input id="search" type="search" autocomplete="off" spellcheck="false">
+    <ul id="hits" hidden></ul>
+  </div>
+  <label class="depth"><span data-t="depth"></span>
+    <select id="depth"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+  </label>
+  <label class="check"><input id="isolate" type="checkbox"> <span data-t="isolate"></span></label>
+  <span class="spacer"></span>
+  <button id="fit" data-t="fit"></button>
+  <button id="reload" data-t="reload"></button>
+  <button id="lang"></button>
+</header>
+<main>
+  <div id="stage">
+    <svg id="graph"></svg>
+    <div id="tooltip" hidden></div>
+    <aside id="legend">
+      <div class="legend-title" data-t="slices"></div>
+      <div id="mounts"></div>
+      <div class="legend-title" data-t="edges"></div>
+      <div id="kinds"></div>
+      <div class="legend-title" data-t="marks"></div>
+      <div class="marks">
+        <div><i class="mark always"></i><span data-t="always"></span></div>
+        <div><i class="mark superseded"></i><span data-t="superseded"></span></div>
+        <div><i class="mark pending"></i><span data-t="pending"></span></div>
+        <div><i class="mark problem"></i><span data-t="problems"></span></div>
+      </div>
+    </aside>
+    <div id="error" hidden></div>
+  </div>
+  <section id="panel"><div id="empty" class="muted" data-t="empty"></div><div id="card" hidden></div></section>
+</main>
+<script src="/static/d3.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
