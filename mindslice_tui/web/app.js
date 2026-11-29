@@ -27,8 +27,9 @@ const STRINGS = {
 };
 const KINDS = ["wikilink", "extends", "supersedes", "shadows"];
 const KIND_COLOR = { wikilink: "#8a93a6", extends: "#59a6ff", supersedes: "#f07178", shadows: "#c792ea" };
-// Zoom at which labels appear: first the best-connected cards ("hubs"), then all of them.
-const HUB_LABEL_ZOOM = 1, ALL_LABEL_ZOOM = 2;
+// Zoom at which labels appear: first the best-connected cards ("hubs"), then all of them. Hubs are the
+// HUBS busiest cards shown, or, around a selected card, the NEAR_HUBS busiest cards of its neighbourhood.
+const HUB_LABEL_ZOOM = 1, ALL_LABEL_ZOOM = 2, HUBS = 24, NEAR_HUBS = 10;
 // Circle radius grows with the share of the busiest card's relations: MIN_RADIUS for none, MIN + SPAN for
 // the busiest. An exponent below 1 keeps the middle readable; lower it for less contrast, raise it for more.
 const MIN_RADIUS = 2.5, RADIUS_SPAN = 26, RADIUS_EXPONENT = 0.7;
@@ -156,7 +157,7 @@ function build() {
   // Mostly known cards keep their places and the newcomers settle in; otherwise lay everything out anew.
   const fresh = shown.filter((n) => state.positions.has(n.address)).length < shown.length / 2;
   const hubs = new Set([...shown].sort((a, b) => state.degree.get(b.address) - state.degree.get(a.address))
-    .slice(0, 24).map((n) => n.address));
+    .slice(0, HUBS).map((n) => n.address));
   const simNodes = shown.map((n) => {
     const p = state.positions.get(n.address);
     const [ax, ay] = anchor.get(n.mount);
@@ -258,8 +259,7 @@ function draw() {
   if (focused) nodes.sort((a, b) => a.near - b.near || (a.address === state.selected) - (b.address === state.selected));
   for (const n of nodes) circle(n, focused && !n.near ? 0.1 : 1);
 
-  // Labels: none when zoomed out, hubs from HUB_LABEL_ZOOM, all from ALL_LABEL_ZOOM; always the hovered
-  // card and the selected card's neighbourhood. They keep their size on screen unless zoomed far out.
+  // Labels keep their size on screen unless zoomed far out.
   const scale = Math.max(k, 0.5);
   ctx.globalAlpha = 1;
   ctx.font = `${11 / scale}px ${FONT}`;
@@ -269,11 +269,18 @@ function draw() {
   ctx.strokeStyle = COLOR.bg;
   ctx.fillStyle = COLOR.text;
   for (const n of nodes) {
-    const shown = n === hovered || (focused ? n.near : k >= ALL_LABEL_ZOOM || (k >= HUB_LABEL_ZOOM && n.hub));
-    if (!shown) continue;
+    if (!labelled(n, k, focused)) continue;
     ctx.strokeText(n.label, n.x + n.r + 3, n.y);
     ctx.fillText(n.label, n.x + n.r + 3, n.y);
   }
+}
+
+// Which cards are labelled: the hovered and the selected card always; otherwise none when zoomed out,
+// hubs from HUB_LABEL_ZOOM and all from ALL_LABEL_ZOOM, counting only the neighbourhood of a selected card.
+function labelled(n, k, focused) {
+  if (n === hovered || n.address === state.selected) return true;
+  if (focused && !n.near) return false;
+  return k >= ALL_LABEL_ZOOM || (k >= HUB_LABEL_ZOOM && (focused ? n.nearHub : n.hub));
 }
 
 function circle(n, alpha) {
@@ -342,7 +349,11 @@ function focus() {
   for (const n of sim.nodes()) {
     n.near = !!near && near.has(n.address);
     n.hidden = isolate && !n.near;
+    n.nearHub = false;
   }
+  const hubs = sim.nodes().filter((n) => n.near && n.address !== state.selected)
+    .sort((a, b) => state.degree.get(b.address) - state.degree.get(a.address));
+  for (const n of hubs.slice(0, NEAR_HUBS)) n.nearHub = true;
   for (const e of visibleEdges) {
     const inside = e.source.near && e.target.near;
     e.near = inside && (depth > 1 || e.source.address === state.selected || e.target.address === state.selected);
